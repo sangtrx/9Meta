@@ -58,6 +58,7 @@
     "files": [
       "main.js",
       "mcp/**/*",
+      "security/**/*",
       "preload.js",
       "renderer-preload.js",
       "renderer.js",
