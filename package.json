@@ -59,6 +59,7 @@
       "main.js",
       "mcp/**/*",
       "preload.js",
+      "renderer-preload.js",
       "renderer.js",
       "index.html",
       "custom_style.css",
