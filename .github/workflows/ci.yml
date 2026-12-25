@@ -31,3 +31,40 @@ jobs:
           npm test
       - name: Check production dependency advisories
         run: npm audit --omit=dev --audit-level=moderate
+
+  desktop_package:
+    name: Unsigned package / ${{ matrix.os }}
+    needs: qa
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            command: npm run build:linux -- --publish never
+            expected_extension: .AppImage
+          - os: windows-latest
+            command: npm run build -- --publish never
+            expected_extension: .exe
+          - os: macos-latest
+            command: npm run build:mac -- --publish never
+            expected_extension: .dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies including Electron
+        run: npm ci --no-fund
+      - name: Build unsigned artifact without publishing
+        run: ${{ matrix.command }}
+      - name: Assert expected artifact exists
+        shell: bash
+        env:
+          TARGET_EXT: ${{ matrix.expected_extension }}
+        run: |
+          node -e "const fs=require('fs'); const files=fs.readdirSync('dist'); const match=files.find(x=>x.endsWith(process.env.TARGET_EXT)); if(!match) throw Error('Expected '+process.env.TARGET_EXT+' artifact; got '+files.join(', ')); console.log('Packaged '+match);"

@@ -59,3 +59,18 @@ gates: independent security review, Linux+Windows+macOS GUI verification,
 build-chain advisories/lockfile review, license and attribution verification,
 and the owner-approved social-platform use cases. GitHub Actions CI only runs
 syntax, regression and production dependency audit; it does not deploy.
+
+## Multi-platform integration QA
+
+PR CI builds unsigned, internal-only Linux AppImage, Windows NSIS, and macOS
+universal DMG on native GitHub-hosted runners. It does not upload, release or
+deploy artifacts. A passing build is not evidence of successful interactive
+login, OS keyring availability, native accessibility, Apple notarization, or
+Windows code signing. Those remain manual acceptance gates.
+
+All upstream metadata and the original author's README are retained. The
+fork declares a separate application ID to avoid overwriting the upstream
+application's user-data directory. Do not copy third-party secrets or profiles
+between those application IDs.
+
+Attribution details and the limitations of the upstream license evidence are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
