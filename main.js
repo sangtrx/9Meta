@@ -23,6 +23,7 @@ const {
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl } = require('./security/urls');
 
 const ZALO_URL = 'https://chat.zalo.me';
 const APP_ID = 'com.zalo.desktop';
@@ -267,9 +268,6 @@ function updateBrowserViewBounds() {
   view.setBounds({ x: SIDEBAR_WIDTH, y: 0, width: Math.max(bounds.width - SIDEBAR_WIDTH, 0), height: Math.max(bounds.height, 0) });
   view.setAutoResize({ width: true, height: true });
 }
-function isInternalUrl(url) {
-  return ['chat.zalo.me', 'id.zalo.me', 'messenger.com', 'facebook.com', 'web.whatsapp.com', 'whatsapp.com', 'teams.microsoft.com', 'microsoft.com', 'live.com', 'office.com', 'google.com', 'gmail.com', 'web.telegram.org', 'telegram.org', 't.me'].some(d => url.includes(d));
-}
 function getProfilePlatform(profileId) {
   try {
     const ws = getWorkspaceState();
@@ -279,11 +277,10 @@ function getProfilePlatform(profileId) {
 }
 function setupWebContents(contents, profileId) {
   contents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || url.startsWith('blob:') || url.startsWith('file:')) return { action: 'allow' };
+    if (url === 'about:blank' || url.startsWith('blob:')) return { action: 'allow' };
     if (isInternalUrl(url)) return { action: 'allow' };
-    let finalUrl = url;
-    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('mailto:')) finalUrl = 'https://' + finalUrl;
-    shell.openExternal(finalUrl).catch(err => console.error('[Main] Lỗi mở external link:', finalUrl, err));
+    const finalUrl = safeExternalUrl(url);
+    if (finalUrl) shell.openExternal(finalUrl).catch(err => console.error('[Main] External link error:', err));
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
@@ -295,9 +292,8 @@ function setupWebContents(contents, profileId) {
     if (ownerProfileId && getProfilePlatform(ownerProfileId) === 'custom') return;
     if (isInternalUrl(url)) return;
     event.preventDefault();
-    let finalUrl = url;
-    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('mailto:')) finalUrl = 'https://' + finalUrl;
-    shell.openExternal(finalUrl).catch(err => console.error('[Main] Lỗi mở external link:', finalUrl, err));
+    const finalUrl = safeExternalUrl(url);
+    if (finalUrl) shell.openExternal(finalUrl).catch(err => console.error('[Main] External link error:', err));
   });
   contents.on('context-menu', (event, params) => {
     const menu = new Menu();
@@ -309,7 +305,7 @@ function setupWebContents(contents, profileId) {
     }
     if (params.linkURL) {
       menu.append(new MenuItem({ type: 'separator' }));
-      menu.append(new MenuItem({ label: '🔗 Mở liên kết', click: () => shell.openExternal(params.linkURL) }));
+      menu.append(new MenuItem({ label: '🔗 Mở liên kết', click: () => { const safe = safeExternalUrl(params.linkURL); if (safe) shell.openExternal(safe).catch(() => {}); } }));
       menu.append(new MenuItem({ label: '📋 Sao chép liên kết', click: () => require('electron').clipboard.writeText(params.linkURL) }));
     }
     if (params.mediaType === 'image') {
@@ -412,7 +408,7 @@ function createWindow() {
     });
     sess.setPermissionRequestHandler((webContents, permission, callback) => {
       const url = webContents.getURL();
-      const isAllowed = isInternalUrl(url) || url.includes('fbcdn.net') || url.includes('gstatic.com') || url.includes('googleusercontent.com');
+      const isAllowed = isInternalUrl(url) || isTrustedAssetUrl(url);
       const allowedPermissions = [
         'notifications',
         'media',
