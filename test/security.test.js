@@ -1,0 +1,72 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl } = require('../security/urls');
+
+test('internal origins require parsed HTTPS host matches', () => {
+  assert.equal(isInternalUrl('https://web.telegram.org/a/'), true);
+  assert.equal(isInternalUrl('https://sub.facebook.com/path'), true);
+  assert.equal(isInternalUrl('https://facebook.com.evil.example/'), false);
+  assert.equal(isInternalUrl('https://evil.example/?next=facebook.com'), false);
+  assert.equal(isInternalUrl('http://facebook.com/'), false);
+  assert.equal(isInternalUrl('javascript:facebook.com'), false);
+  assert.equal(isInternalUrl('not-a-url'), false);
+  assert.equal(isTrustedAssetUrl('https://foo.fbcdn.net/image'), true);
+  assert.equal(isTrustedAssetUrl('https://fbcdn.net.evil.example/'), false);
+});
+test('external opener refuses dangerous schemes', () => {
+  assert.equal(safeExternalUrl('https://example.com/a'), 'https://example.com/a');
+  assert.equal(safeExternalUrl('mailto:test@example.com'), 'mailto:test@example.com');
+  assert.equal(safeExternalUrl('example.com'), 'https://example.com/');
+  for (const value of ['javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,hi', 'about:blank']) {
+    assert.equal(safeExternalUrl(value), null);
+  }
+});
+test('trusted UI cannot access an unrestricted Electron IPC API', async () => {
+  const sent = [];
+  let exposed = null;
+  let listener = null;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (key, bridge) => {
+      assert.equal(key, 'nineMeta'); exposed = bridge;
+    } },
+    ipcRenderer: {
+      send: (name, ...args) => sent.push([name, ...args]),
+      sendSync: name => ({ name }),
+      invoke: async name => ({ name }),
+      on: (name, fn) => { listener = fn; },
+    },
+    clipboard: { writeText: text => sent.push(['clipboard', text]) },
+  };
+  const source = fs.readFileSync(path.join(__dirname, '..', 'renderer-preload.js'), 'utf8');
+  vm.runInNewContext(source, { require: name => {
+    assert.equal(name, 'electron'); return electron;
+  } });
+  assert.ok(exposed);
+  exposed.ipcRenderer.send('lock-app');
+  assert.deepEqual(sent[0], ['lock-app']);
+  assert.throws(() => exposed.ipcRenderer.send('arbitrary-dangerous-channel'));
+  assert.throws(() => exposed.ipcRenderer.sendSync('workspace-delete-everything'));
+  assert.throws(() => exposed.ipcRenderer.on('unauthorized-event', () => {}));
+  assert.deepEqual(await exposed.ipcRenderer.invoke('mcp'), { name: 'mcp' });
+  let result = null;
+  exposed.ipcRenderer.on('downloads-list', (event, payload) => { result = payload; assert.ok(event); });
+  listener({ sender: { secret: true } }, ['file']);
+  assert.deepEqual(result, ['file']);
+});
+test('local application renderer has no Node integration and updater endpoints', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer.js'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.match(main, /nodeIntegration: false, contextIsolation: true, sandbox: true/);
+  assert.doesNotMatch(renderer, /require\(['"]electron['"]\)/);
+  assert.doesNotMatch(main, /autoUpdater|31536000|tiodev\.io\.vn/);
+  assert.doesNotMatch(preload, /zalo_dom\.html/);
+  assert.equal(pkg.build.publish, undefined);
+  assert.ok(pkg.build.files.includes('renderer-preload.js'));
+  assert.ok(pkg.build.files.includes('security/**/*'));
+});
