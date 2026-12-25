@@ -306,7 +306,7 @@ function renderDashboard() {
   const sentCount = campaigns.reduce((sum, c) => sum + ((c.logs || []).filter((log) => log.status === 'sent').length), 0);
   const failCount = campaigns.reduce((sum, c) => sum + ((c.logs || []).filter((log) => log.status === 'failed').length), 0);
   document.getElementById('dashboard-kpis').innerHTML = `
-    <span class="chip success">${sentCount} lượt gửi OK</span>
+    <span class="chip success">${sentCount} legacy sent (chưa xác minh)</span>
     <span class="chip hot">${running} campaign chạy</span>
     <span class="chip danger">${failCount} lượt lỗi</span>
     <span class="chip">${events.filter((e) => e.type === 'ai_rewrite').length} AI rewrite</span>`;
@@ -434,17 +434,30 @@ function renderCampaigns() {
   list.innerHTML = campaigns.map((campaign) => {
     const sent = (campaign.logs || []).filter((log) => log.status === 'sent').length;
     const failed = (campaign.logs || []).filter((log) => log.status === 'failed').length;
+    const pending = (campaign.logs || []).filter((log) => log.status === 'pending_manual').length;
     const total = campaign.targets?.length || 0;
+    const pendingItems = (campaign.logs || [])
+      .filter(log => log.status === 'pending_manual')
+      .map(log => '<li>' + escapeHtml(log.targetName || '') + ' — Chưa gửi</li>').join('');
+    const pendingDetails = pendingItems
+      ? '<details><summary>Danh sách cần gửi thủ công (' + pending + ')</summary><ul>' + pendingItems + '</ul></details>'
+      : '';
     return `
       <div class="campaign-item" data-campaign="${campaign.id}">
-        <div class="row"><div><div class="title-sm">${escapeHtml(campaign.name)}</div><div class="muted">${sent}/${total} sent • ${failed} fail</div></div><span class="pill ${escapeHtml(campaign.status || 'draft')}">${escapeHtml(campaign.status || 'draft')}</span></div>
+        <div class="row"><div><div class="title-sm">${escapeHtml(campaign.name)}</div><div class="muted">${sent}/${total} legacy sent (unverified) • ${pending} pending manual • ${failed} fail</div></div><span class="pill ${escapeHtml(campaign.status || 'draft')}">${escapeHtml(campaign.status || 'draft')}</span></div>
         <div class="muted mt-12">${escapeHtml(campaign.message || '')}</div>
-        <div class="row mt-12"><button class="modal-btn cancel" data-action="select">Chọn</button><button class="modal-btn cancel" data-action="pause">Pause</button><button class="modal-btn cancel" data-action="stop">Stop</button><button class="modal-btn warn" data-action="delete">Xóa</button></div>
+        ${pendingDetails}
+        <div class="row mt-12"><button class="modal-btn cancel" data-action="select">Chọn</button><button class="modal-btn cancel" data-action="copy">Copy message</button><button class="modal-btn cancel" data-action="pause">Pause</button><button class="modal-btn cancel" data-action="stop">Stop</button><button class="modal-btn warn" data-action="delete">Xóa</button></div>
       </div>`;
   }).join('');
   list.querySelectorAll('[data-campaign]').forEach((item) => {
     const id = item.getAttribute('data-campaign');
-    item.querySelector('[data-action="select"]').onclick = () => { selectedCampaignId = id; alert('Đã chọn campaign để chạy.'); };
+    item.querySelector('[data-action="select"]').onclick = () => { selectedCampaignId = id; alert('Đã chọn checklist campaign.'); };
+    item.querySelector('[data-action="copy"]').onclick = () => {
+      const selected = (workspaceData.campaigns || []).find(entry => entry.id === id);
+      clipboard.writeText(selected?.message || '');
+      alert('Đã sao chép tin nhắn; chưa gửi cho người nhận nào.');
+    };
     item.querySelector('[data-action="pause"]').onclick = () => pauseCampaign(id);
     item.querySelector('[data-action="stop"]').onclick = () => stopCampaign(id);
     item.querySelector('[data-action="delete"]').onclick = () => deleteCampaign(id);
@@ -504,10 +517,10 @@ function createCampaign() {
   if ((activeProfile.platform || 'zalo') !== 'zalo') return alert('Tính năng gửi hàng loạt chỉ áp dụng cho tài khoản Zalo. Hãy chọn một profile Zalo trước.');
   const zaloProfiles = getZaloProfiles();
   if (!zaloProfiles.length) return alert('Workspace chưa có tài khoản Zalo nào.');
-  const mode = document.getElementById('campaign-mode').value;
+  const mode = 'assist'; // This fork only prepares drafts; never sends via web UI.
   const selectedTargets = Array.from(document.querySelectorAll('input[name="camp_target"]:checked')).map(el => ({ id: el.value, name: el.value, phone: '' }));
   
-  if (mode !== 'zalo_accounts' && !selectedTargets.length) {
+  if (!selectedTargets.length) {
     return alert('Vui lòng chọn ít nhất 1 người nhận từ danh sách!');
   }
   
@@ -519,16 +532,14 @@ function createCampaign() {
     id: `camp_${Date.now()}`,
     platform: 'zalo',
     profileId: activeProfile.id,
-    profileIds: mode === 'zalo_accounts' ? zaloProfiles.map((profile) => profile.id) : [activeProfile.id],
+    profileIds: [activeProfile.id],
     name,
     message,
-    delayMin: Number(document.getElementById('campaign-delay-min').value || 2500),
-    delayMax: Number(document.getElementById('campaign-delay-max').value || 6500),
     batchSize,
     mode,
     status: 'draft',
     createdAt: Date.now(),
-    targets: mode === 'zalo_accounts' ? [] : selectedTargets.slice(0, batchSize),
+    targets: selectedTargets.slice(0, batchSize),
     accountLogs: [],
     logs: [],
   };
@@ -545,71 +556,30 @@ function updateCampaign(campaignId, patch) {
   renderCampaigns();
   renderDashboard();
 }
-async function runCampaign(campaignId) {
+// Campaigns are offline drafts/checklists. No network send or forged receipts.
+function runCampaign(campaignId) {
   const campaign = workspaceData.campaigns.find((entry) => entry.id === campaignId);
   if (!campaign) return alert('Không tìm thấy campaign.');
   if (campaign.platform && campaign.platform !== 'zalo') return alert('Campaign này không phải campaign Zalo.');
-  campaign.status = 'running';
-  persistWorkspace();
-  renderCampaigns();
-  trackEvent('zalo_campaign_started', { id: campaignId, mode: campaign.mode });
-  if (campaign.mode === 'zalo_accounts') return runZaloAccountsCampaign(campaignId);
-  for (const target of campaign.targets) {
-    const latest = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-    if (!latest || latest.status === 'stopped') break;
-    if (latest.status === 'paused') {
-      campaignTimers[campaignId] = setTimeout(() => runCampaign(campaignId), 1200);
-      return;
-    }
-    const alreadySent = (latest.logs || []).find(l => l.targetId === target.id && l.status === 'sent');
-    if (alreadySent) continue;
-    
-    await wait(randomBetween(latest.delayMin, latest.delayMax));
-    try {
-      const result = latest.mode === 'auto'
-        ? await ipcRenderer.invoke('zalo-switch-and-send', target.name, latest.message, { profileId: latest.profileId })
-        : { ok: true, assisted: true, message: 'Assist mode: đã lưu log, bạn tự mở đúng hội thoại để gửi.' };
-      const refreshed = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-      refreshed.logs.push({ id: `${Date.now()}-${target.id}`, targetId: target.id, targetName: target.name, status: result.ok ? 'sent' : 'failed', detail: result.message || '', createdAt: Date.now() });
-      persistWorkspace();
-      trackEvent(result.ok ? 'zalo_campaign_sent' : 'zalo_campaign_failed', { campaignId, targetId: target.id });
-      renderCampaigns();
-    } catch (err) {
-      const refreshed = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-      refreshed.logs.push({ id: `${Date.now()}-${target.id}`, targetId: target.id, targetName: target.name, status: 'failed', detail: err.message || String(err), createdAt: Date.now() });
-      persistWorkspace();
-      trackEvent('zalo_campaign_failed', { campaignId, targetId: target.id });
-    }
+  if (campaign.mode !== 'assist') {
+    updateCampaign(campaignId, { status: 'paused' });
+    return alert('Các mode gửi Zalo tự động cũ đã bị tắt. Hãy tạo campaign mới ở chế độ kiểm duyệt thủ công.');
   }
-  updateCampaign(campaignId, { status: 'done' });
-  trackEvent('zalo_campaign_done', { id: campaignId });
-}
-async function runZaloAccountsCampaign(campaignId) {
-  const campaign = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-  const zaloProfiles = getZaloProfiles().filter((profile) => (campaign.profileIds || []).includes(profile.id));
-  if (!zaloProfiles.length) return updateCampaign(campaignId, { status: 'failed' });
-  for (const profile of zaloProfiles) {
-    const latest = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-    if (!latest || latest.status === 'stopped') break;
-    if (latest.status === 'paused') {
-      campaignTimers[campaignId] = setTimeout(() => runZaloAccountsCampaign(campaignId), 1200);
-      return;
-    }
-    activeProfileId = profile.id;
-    switchProfile(profile.id);
-    await wait(1800);
-    await wait(randomBetween(latest.delayMin, latest.delayMax));
-    const message = latest.message.replace(/\{account\}/g, profile.name || 'Zalo');
-    const result = await ipcRenderer.invoke('active-chat-send-text', message, { platform: 'zalo', profileId: profile.id });
-    const refreshed = workspaceData.campaigns.find((entry) => entry.id === campaignId);
-    refreshed.accountLogs = refreshed.accountLogs || [];
-    refreshed.accountLogs.push({ id: `${Date.now()}-${profile.id}`, profileId: profile.id, profileName: profile.name, status: result.ok ? 'sent' : 'failed', detail: result.message || '', createdAt: Date.now() });
-    persistWorkspace();
-    trackEvent(result.ok ? 'zalo_account_campaign_sent' : 'zalo_account_campaign_failed', { campaignId, profileId: profile.id });
-    renderCampaigns();
-  }
-  updateCampaign(campaignId, { status: 'done' });
-  trackEvent('zalo_accounts_campaign_done', { id: campaignId });
+  const existing = Array.isArray(campaign.logs) ? campaign.logs : [];
+  const targets = Array.isArray(campaign.targets) ? campaign.targets : [];
+  const newLogs = targets
+    .filter(target => target && target.id && !existing.some(log =>
+      log.targetId === target.id && (log.status === 'sent' || log.status === 'pending_manual')))
+    .map(target => ({
+      id: String(Date.now()) + '-' + target.id,
+      targetId: target.id,
+      targetName: target.name,
+      status: 'pending_manual',
+      detail: 'Chưa gửi. Chỉ tạo checklist để người dùng tự xem xét và gửi thủ công.',
+      createdAt: Date.now(),
+    }));
+  updateCampaign(campaignId, { logs: [...existing, ...newLogs], status: 'ready_for_manual' });
+  trackEvent('campaign_manual_checklist_prepared', { id: campaignId, targets: newLogs.length });
 }
 function pauseCampaign(campaignId) { updateCampaign(campaignId, { status: 'paused' }); trackEvent('campaign_paused', { id: campaignId }); }
 function stopCampaign(campaignId) {
