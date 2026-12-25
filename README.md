@@ -1,3 +1,10 @@
+**Sang fork security note:** This fork has its own Electron app identity,
+no upstream auto-update or inherited publishing, guarded IPC, and credential
+keyring/ephemeral-storage policy. See [FORK_OPERATIONS.md](FORK_OPERATIONS.md).
+It is not a reviewed production release.
+
+---
+
 # 9Meta
 
 **Tiếng Việt** · [English](README.en.md)

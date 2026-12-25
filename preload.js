@@ -1,18 +1,17 @@
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
+// Remote sites are untrusted. Expose bounded, read-only observations only.
 contextBridge.exposeInMainWorld('messengerApp', {
-  onNotificationClick: () => ipcRenderer.send('notification-click'),
-  toggleDarkMode: () => ipcRenderer.send('toggle-dark-mode'),
-  toggleAlwaysOnTop: () => ipcRenderer.send('toggle-always-on-top'),
-  reloadPage: () => ipcRenderer.send('reload-page'),
-  zoomIn: () => ipcRenderer.send('zoom-in'),
-  zoomOut: () => ipcRenderer.send('zoom-out'),
-  toggleFullscreen: () => ipcRenderer.send('toggle-fullscreen'),
-  getSettings: () => ipcRenderer.sendSync('get-settings'),
-  sendProfileInfo: (info) => ipcRenderer.send('profile-info-extracted', info),
-  sendCurrentChatInfo: (info) => ipcRenderer.send('current-chat-info-extracted', info),
-  sendRecentChats: (chats) => ipcRenderer.send('recent-chats-extracted', chats),
-  sendTextToActiveChat: (message) => ipcRenderer.invoke('active-chat-send-text', message),
+  sendProfileInfo: (info) => ipcRenderer.send('profile-info-extracted', {
+    name: String(info?.name || '').slice(0, 200),
+    avatar: String(info?.avatar || '').slice(0, 2000),
+  }),
+  sendCurrentChatInfo: (info) => ipcRenderer.send('current-chat-info-extracted', {
+    name: String(info?.name || '').slice(0, 200),
+    platform: String(info?.platform || '').slice(0, 80),
+  }),
+  sendRecentChats: (chats) => ipcRenderer.send('recent-chats-extracted',
+    Array.isArray(chats) ? chats.slice(0, 50).map(chat => String(chat || '').slice(0, 200)) : []),
 });
 
 const settings = ipcRenderer.sendSync('get-settings');

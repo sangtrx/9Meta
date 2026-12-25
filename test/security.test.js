@@ -70,3 +70,38 @@ test('local application renderer has no Node integration and updater endpoints',
   assert.ok(pkg.build.files.includes('renderer-preload.js'));
   assert.ok(pkg.build.files.includes('security/**/*'));
 });
+
+test('embedded network preload cannot expose account controls or sending', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  assert.doesNotMatch(source, /sendTextToActiveChat|toggleDarkMode:|toggleAlwaysOnTop:|reloadPage:|zoomIn:|zoomOut:|toggleFullscreen:/);
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  for (const handler of ["ai-rewrite", "active-chat-send-text", "zalo-switch-and-send"]) {
+    const escaped = handler.replace(/[-]/g, '\\-');
+    assert.match(main, new RegExp("ipcMain\\.handle\\('" + escaped + "'[\\s\\S]{0,160}trustedShell\\(event\\)\\s*\\|\\|"));
+  }
+});
+
+test('embedded chat bridge preserves recent chat name array but rejects control operations', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  const scoped = source.slice(0, source.indexOf('const settings ='));
+  let exposed; const events = [];
+  const electron = {
+    contextBridge: { exposeInMainWorld: (_name, api) => { exposed = api; } },
+    ipcRenderer: { send: (name, payload) => events.push({ name, payload }) },
+    webFrame: {},
+  };
+  vm.runInNewContext(scoped, { require: name => { assert.equal(name, 'electron'); return electron; } });
+  assert.deepEqual(Object.keys(exposed).sort(),
+    ['sendCurrentChatInfo', 'sendProfileInfo', 'sendRecentChats']);
+  exposed.sendRecentChats(['Alice', 'Bob']);
+  assert.deepEqual(Array.from(events[0].payload), ['Alice', 'Bob']);
+  assert.equal(events[0].name, 'recent-chats-extracted');
+});
+
+test('fork CI cannot auto-deploy or publish to upstream VPS', () => {
+  const release = path.join(__dirname, '..', '.github', 'workflows', 'release.yml');
+  assert.equal(fs.existsSync(release), false);
+  const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(ci, /contents: read/);
+  assert.doesNotMatch(ci, /scp-action|action-gh-release|VPS_HOST|contents: write/);
+});

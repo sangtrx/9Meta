@@ -1181,7 +1181,8 @@
       <div class="grid-2">
         <div>
           <input id="ai-endpoint" class="modal-input" placeholder="AI endpoint (OpenAI compatible)">
-          <input id="ai-api-key" class="modal-input" placeholder="API key">
+          <input id="ai-api-key" type="password" autocomplete="off" class="modal-input" placeholder="API key">
+          <p id="credential-storage-status" class="muted"></p>
           <input id="ai-model" class="modal-input" placeholder="Model" value="gpt-4o-mini">
           <select id="ai-mode" class="modal-select">
             <option value="viết lại lịch sự">Viết lại lịch sự</option>
@@ -1247,7 +1248,7 @@
       </div>
       <input type="text" id="profile-name-input" class="modal-input" placeholder="Tên hiển thị (để trống = tự lấy)">
       <input type="text" id="profile-proxy-input" class="modal-input"
-        placeholder="Proxy: ip:port hoặc ip:port:user:pass">
+        placeholder="Proxy: ip:port hoặc ip:port:user:pass" autocomplete="off">
       <select id="profile-platform-input" class="modal-select">
         <option value="zalo">💬 Zalo</option>
         <option value="telegram">✈️ Telegram</option>

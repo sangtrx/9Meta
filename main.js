@@ -19,14 +19,17 @@ const {
   nativeTheme,
   dialog,
   clipboard,
+  safeStorage,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { createCredentialStore } = require('./security/credential-store');
 const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl } = require('./security/urls');
 
 const ZALO_URL = 'https://chat.zalo.me';
-const APP_ID = 'com.zalo.desktop';
+const DEV_SMOKE_TEST = process.env.NINEMETA_SMOKE_TEST === '1';
+const APP_ID = 'tech.curren.ninemeta';
 const SIDEBAR_WIDTH = 72;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -58,7 +61,7 @@ function loadSettings() {
   catch { return { ...DEFAULT_SETTINGS }; }
 }
 function saveSettings(data) {
-  try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(data, null, 2), 'utf8'); } catch (err) { }
+  try { safeJsonWrite(SETTINGS_PATH, data); } catch (err) { }
 }
 
 const WORKSPACES_DIR = path.join(app.getPath('userData'), 'workspaces');
@@ -80,7 +83,15 @@ function safeJsonRead(file, fallback) {
 }
 function safeJsonWrite(file, data) {
   ensureDir(path.dirname(file));
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  // Write atomically; never leave a partial migration or credential file.
+  const temporary = file + '.tmp-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(temporary, file);
+    fs.chmodSync(file, 0o600);
+  } finally {
+    try { fs.unlinkSync(temporary); } catch {}
+  }
 }
 function normalizeWorkspaceData(data = {}) {
   return {
@@ -105,13 +116,22 @@ function loadWorkspaceIndex() {
   return index;
 }
 function getWorkspaceFile(id) { return path.join(WORKSPACES_DIR, id, 'data.json'); }
-function loadWorkspaceData(id) { return normalizeWorkspaceData(safeJsonRead(getWorkspaceFile(id), DEFAULT_WORKSPACE_DATA)); }
-function saveWorkspaceData(id, data) { safeJsonWrite(getWorkspaceFile(id), normalizeWorkspaceData(data)); }
+const credentialStore = createCredentialStore(safeStorage);
+function loadWorkspaceData(id) {
+  const file = getWorkspaceFile(id);
+  const { data, migration } = credentialStore.restore(id,
+    normalizeWorkspaceData(safeJsonRead(file, DEFAULT_WORKSPACE_DATA)));
+  if (migration) safeJsonWrite(file, credentialStore.protect(id, data));
+  return data;
+}
+function saveWorkspaceData(id, data) {
+  safeJsonWrite(getWorkspaceFile(id), credentialStore.protect(id, normalizeWorkspaceData(data)));
+}
 function getWorkspaceState() {
   const index = loadWorkspaceIndex();
   const data = loadWorkspaceData(index.currentId);
   if (index.currentId === 'default' && !data.quickReplies.length && settings.quickReplies?.length) data.quickReplies = settings.quickReplies;
-  return { ...index, data };
+  return { ...index, data, secretsPersistent: credentialStore.available() };
 }
 function persistWorkspaceState(data) {
   const index = loadWorkspaceIndex();
@@ -447,6 +467,21 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', resetMcp);
   mainWindow.webContents.on('did-start-loading', resetMcp);
   mainWindow.on('closed', () => mcp.reset());
+  if (DEV_SMOKE_TEST) {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      try {
+        const result = await mainWindow.webContents.executeJavaScript(
+          '({ title: document.title, profileList: !!document.getElementById("profiles-list"), sandboxed: typeof require === "undefined", bridge: !!window.nineMeta, profileCards: document.querySelectorAll(".profile-btn").length })'
+        );
+        console.log('9META_SMOKE_RESULT=' + JSON.stringify(result));
+        process.exitCode = result.profileList && result.sandboxed && result.bridge && result.profileCards > 0 ? 0 : 2;
+      } catch (err) {
+        process.exitCode = 3;
+        console.error('9META_SMOKE_ERROR=' + err.message);
+      }
+      app.exit(process.exitCode || 0);
+    });
+  }
   mainWindow.loadFile('index.html');
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (app.isPackaged && (input.key === 'F12' || (input.control && input.shift && input.key === 'I'))) event.preventDefault();
@@ -485,7 +520,7 @@ function createWindow() {
       else if (profile.platform === 'gmail') url = 'https://mail.google.com/';
       else if (profile.platform === 'telegram') url = 'https://web.telegram.org/a/';
       else if (profile.platform === 'custom' && profile.customUrl) url = profile.customUrl;
-      view.webContents.loadURL(url, { userAgent: ua });
+      view.webContents.loadURL(DEV_SMOKE_TEST ? 'about:blank' : url, { userAgent: ua });
     }
     if (isBrowserViewVisible) {
       mainWindow.setBrowserView(browserViews[profile.id]); updateBrowserViewBounds();
@@ -584,6 +619,7 @@ function createWindow() {
     broadcastQuickReplies(state.data.quickReplies);
   });
   ipcMain.handle('ai-rewrite', async (event, payload = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const { endpoint, apiKey, model, text, mode } = payload;
     if (!endpoint || !apiKey) return { ok: false, message: 'Chưa cấu hình AI endpoint/API key.' };
     try {
@@ -605,6 +641,7 @@ function createWindow() {
     } catch (err) { return { ok: false, message: err.message || String(err) }; }
   });
   ipcMain.handle('active-chat-send-text', async (event, message = '', options = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const requestedProfileId = options.profileId || activeProfileId;
     const view = requestedProfileId && browserViews[requestedProfileId];
     if (options.platform && options.platform !== 'zalo') return { ok: false, message: 'Bulk send chỉ áp dụng cho Zalo.' };
@@ -676,6 +713,7 @@ function createWindow() {
     } catch (err) { return { ok: false, message: err.message || String(err) }; }
   });
   ipcMain.handle('zalo-switch-and-send', async (event, chatName, message, options = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const requestedProfileId = options.profileId || activeProfileId;
     const view = requestedProfileId && browserViews[requestedProfileId];
     if (!view || !message || !chatName) return { ok: false, message: 'Thiếu thông tin người nhận, tin nhắn, hoặc tab Zalo.' };
