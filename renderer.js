@@ -1,4 +1,4 @@
-const { ipcRenderer, shell, clipboard } = require('electron');
+const { ipcRenderer, clipboard } = window.nineMeta;
 
 const profilesList = document.getElementById('profiles-list');
 const modalOverlay = document.getElementById('modal-overlay');
