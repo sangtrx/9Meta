@@ -65,12 +65,6 @@
       "icon.ico",
       "icon.png",
       "package.json"
-    ],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://api.tiodev.io.vn/updates"
-      }
     ]
   },
   "keywords": [
