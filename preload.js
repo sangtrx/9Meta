@@ -287,7 +287,6 @@ function runInjection(currentSettings) {
         var info = { name: '', avatar: '' };
         try {
           if (isZalo) {
-            try { require('fs').writeFileSync('/Users/tiodev/Desktop/ZaloPre/zalo_dom.html', document.documentElement.outerHTML); } catch (e) {}
             var nameEl = document.querySelector('.str-name') || document.querySelector('.header-title');
             var avatarEl = document.querySelector('.nav__tabs__avatar img, .zavatar-img, .zavatar img, .avatar-img');
             if (!avatarEl) {
