@@ -381,7 +381,7 @@ function createWindow() {
     width: windowBounds.width || 1200, height: windowBounds.height || 800, x: windowBounds.x, y: windowBounds.y,
     minWidth: 400, minHeight: 300, title: '9Meta', icon: path.join(__dirname, 'icon.png'),
     backgroundColor: settings.isDarkMode ? '#242526' : '#ffffff', show: !settings.startMinimized, autoHideMenuBar: true, titleBarOverlay: false,
-    webPreferences: { nodeIntegration: true, contextIsolation: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'renderer-preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
   });
 
   app.on('session-created', (sess) => {
