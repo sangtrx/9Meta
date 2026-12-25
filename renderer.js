@@ -1,4 +1,4 @@
-const { ipcRenderer, shell, clipboard } = require('electron');
+const { ipcRenderer, clipboard } = window.nineMeta;
 
 const profilesList = document.getElementById('profiles-list');
 const modalOverlay = document.getElementById('modal-overlay');
@@ -691,8 +691,12 @@ function renderUpdate() {
 }
 
 function fillAISettings() {
+  const notice = document.getElementById('credential-storage-status');
+  if (notice) notice.textContent = workspaceState.secretsPersistent ?
+    'API key được mã hóa bằng OS keyring.' :
+    'Không có OS keyring an toàn: key và proxy credential chỉ giữ đến khi thoát ứng dụng.';
   document.getElementById('ai-endpoint').value = workspaceData.aiSettings.endpoint || localStorage.getItem('AI_ENDPOINT') || '';
-  document.getElementById('ai-api-key').value = workspaceData.aiSettings.apiKey || localStorage.getItem('AI_API_KEY') || '';
+  document.getElementById('ai-api-key').value = workspaceData.aiSettings.apiKey || '';
   document.getElementById('ai-model').value = workspaceData.aiSettings.model || 'gpt-4o-mini';
 }
 function saveAISettings() {
@@ -701,11 +705,9 @@ function saveAISettings() {
     apiKey: document.getElementById('ai-api-key').value.trim(),
     model: document.getElementById('ai-model').value.trim() || 'gpt-4o-mini',
   };
-  localStorage.setItem('AI_ENDPOINT', workspaceData.aiSettings.endpoint);
-  localStorage.setItem('AI_API_KEY', workspaceData.aiSettings.apiKey);
   persistWorkspace();
   trackEvent('ai_settings_saved', { endpoint: workspaceData.aiSettings.endpoint });
-  document.getElementById('ai-status').innerText = 'Đã lưu cấu hình';
+  document.getElementById('ai-status').innerText = workspaceState.secretsPersistent ? 'Đã lưu an toàn vào OS keyring' : 'Credential chỉ giữ trong phiên này';
 }
 async function runAIRewrite() {
   saveAISettings();
@@ -965,6 +967,17 @@ if (shieldButton) shieldButton.classList.toggle('active', !!settings.zadarkShiel
 
 
 migrateLegacyProfiles();
+// Drop the legacy plaintext profile cache after successful workspace migration.
+localStorage.removeItem('mp_profiles');
+// Recover and purge any pre-fork API key left in Chromium localStorage.
+const oldApiKey = localStorage.getItem('AI_API_KEY');
+if (oldApiKey) {
+  if (!workspaceData.aiSettings.apiKey) {
+    workspaceData.aiSettings.apiKey = oldApiKey;
+    persistWorkspace();
+  }
+  localStorage.removeItem('AI_API_KEY');
+}
 renderAll();
 if (activeProfileId) switchProfile(activeProfileId);
 ipcRenderer.send('renderer-ready');

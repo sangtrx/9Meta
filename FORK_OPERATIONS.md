@@ -1,0 +1,61 @@
+# 9Meta Sang: fork operations and security
+
+Source: [Tio-dev71/9Meta](https://github.com/Tio-dev71/9Meta), upstream base
+\`d19e3142591e6203e1c2ee892257f66544098bb2\`. This is an independently
+hardened fork. Upstream \`README.md\` and \`package.json\` declare MIT, but the
+inspected upstream commit did not include a standalone \`LICENSE\`. Preserve
+origin/author attribution and verify rights before distributing binaries.
+
+## Operational boundaries
+
+- GitHub Issues: [Curren Growth #2264](https://github.com/sangtrx/sang-workspace/issues/2264).
+- The existing Curren Social Factory/Postiz remain responsible for authorized
+  social publishing. This fork is **not** a replacement posting scheduler.
+- No automatic updater, release publishing, SCP to upstream VPS, or campaign
+  activation runs from this fork. The inherited upstream release workflow was
+  deleted; fork CI has read-only GitHub permissions.
+- Build/tests must not use live social accounts or real customer datasets.
+  External messaging and campaign actions need their own explicit authorization.
+
+## Development and isolated verification
+
+Requires Node.js 24, npm and a supported x64 host. Source is pinned to Electron
+45 while BrowserView is still available; migrating to WebContentsView and async
+safeStorage APIs is required before Electron 47 and Electron 46 respectively.
+
+\`\`\`bash
+npm ci
+npm test
+NINEMETA_SMOKE_TEST=1 xvfb-run -a node_modules/electron/dist/electron . --no-sandbox --disable-gpu
+npm run build:linux -- --publish never
+\`\`\`
+
+The smoke flag ensures embedded social sites load \`about:blank\`; it exits
+after verifying the trusted shell's sandbox, IPC bridge and profile UI. The
+\`--no-sandbox\` flag is **only** for isolated CI/container/root GUI testing.
+Do not use \`--no-sandbox\` for normal interactive sessions.
+
+## Credentials
+
+AI keys and proxy strings are stored in Electron \`safeStorage\` ciphertext when
+an OS keyring provides actual encryption. Linux \`basic_text\` is **not**
+accepted as secure encryption. When no secure keyring is available, credentials
+remain only in this process's memory and are lost at exit; the UI says so.
+Old plaintext workspace entries are migrated on first read and old Chromium
+\`AI_API_KEY\`/\`mp_profiles\` localStorage keys are cleared after import.
+Existing filesystem snapshots or deleted SQLite pages may still contain
+historical plaintext. For migrated installations, rotate old sensitive keys
+and review backups; this migration does not claim secure erasure.
+
+Workspace files are atomically saved with mode 0600. A protected secret that
+cannot be decrypted is kept encrypted during unrelated workspace edits rather
+than silently destroyed. Native desktop keychain access depends on the user
+session; test macOS/Windows keyrings before public releases.
+
+## Release status
+
+This branch is **not** an approved production release. Preserve the following
+gates: independent security review, Linux+Windows+macOS GUI verification,
+build-chain advisories/lockfile review, license and attribution verification,
+and the owner-approved social-platform use cases. GitHub Actions CI only runs
+syntax, regression and production dependency audit; it does not deploy.

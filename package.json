@@ -8,11 +8,12 @@
     "start": "electron .",
     "build": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "build:portable": "electron-builder --win portable --x64"
+    "build:portable": "electron-builder --win portable --x64",
+    "build:linux": "electron-builder --linux AppImage --x64"
   },
   "build": {
-    "appId": "com.zalo.desktop",
-    "productName": "9Meta",
+    "appId": "tech.curren.ninemeta",
+    "productName": "9Meta Sang",
     "directories": {
       "output": "dist"
     },
@@ -52,13 +53,15 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "9Meta",
+      "shortcutName": "9Meta Sang",
       "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "files": [
       "main.js",
       "mcp/**/*",
+      "security/**/*",
       "preload.js",
+      "renderer-preload.js",
       "renderer.js",
       "index.html",
       "custom_style.css",
@@ -66,12 +69,18 @@
       "icon.png",
       "package.json"
     ],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://api.tiodev.io.vn/updates"
-      }
-    ]
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Network",
+      "syncDesktopName": true
+    }
   },
   "keywords": [
     "9Meta",
@@ -82,17 +91,13 @@
   "author": "Tiodev71",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^29.0.0",
-    "electron-builder": "^24.13.3"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
-    "electron-updater": "^6.8.3",
     "zod": "4.6.7"
   },
-  "overrides": {
-    "electron-updater": {
-      "semver": "7.8.6"
-    }
-  }
+  "overrides": {},
+  "desktopName": "tech.curren.ninemeta"
 }

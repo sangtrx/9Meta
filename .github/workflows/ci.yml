@@ -1,0 +1,33 @@
+name: 9Meta Sang CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install without Electron binary download
+        run: npm ci --ignore-scripts --no-fund
+      - name: Validate syntax and unit tests
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check renderer.js
+          node --check renderer-preload.js
+          node --check security/urls.js
+          node --check security/credential-store.js
+          npm test
+      - name: Check production dependency advisories
+        run: npm audit --omit=dev --audit-level=moderate

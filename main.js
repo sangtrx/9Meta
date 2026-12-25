@@ -19,14 +19,17 @@ const {
   nativeTheme,
   dialog,
   clipboard,
+  safeStorage,
 } = require('electron');
-const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { createCredentialStore } = require('./security/credential-store');
+const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl, safeAiEndpoint } = require('./security/urls');
 
 const ZALO_URL = 'https://chat.zalo.me';
-const APP_ID = 'com.zalo.desktop';
+const DEV_SMOKE_TEST = process.env.NINEMETA_SMOKE_TEST === '1';
+const APP_ID = 'tech.curren.ninemeta';
 const SIDEBAR_WIDTH = 72;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
@@ -58,7 +61,7 @@ function loadSettings() {
   catch { return { ...DEFAULT_SETTINGS }; }
 }
 function saveSettings(data) {
-  try { fs.writeFileSync(SETTINGS_PATH, JSON.stringify(data, null, 2), 'utf8'); } catch (err) { }
+  try { safeJsonWrite(SETTINGS_PATH, data); } catch (err) { }
 }
 
 const WORKSPACES_DIR = path.join(app.getPath('userData'), 'workspaces');
@@ -80,7 +83,15 @@ function safeJsonRead(file, fallback) {
 }
 function safeJsonWrite(file, data) {
   ensureDir(path.dirname(file));
-  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+  // Write atomically; never leave a partial migration or credential file.
+  const temporary = file + '.tmp-' + process.pid + '-' + crypto.randomBytes(4).toString('hex');
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(temporary, file);
+    fs.chmodSync(file, 0o600);
+  } finally {
+    try { fs.unlinkSync(temporary); } catch {}
+  }
 }
 function normalizeWorkspaceData(data = {}) {
   return {
@@ -105,13 +116,22 @@ function loadWorkspaceIndex() {
   return index;
 }
 function getWorkspaceFile(id) { return path.join(WORKSPACES_DIR, id, 'data.json'); }
-function loadWorkspaceData(id) { return normalizeWorkspaceData(safeJsonRead(getWorkspaceFile(id), DEFAULT_WORKSPACE_DATA)); }
-function saveWorkspaceData(id, data) { safeJsonWrite(getWorkspaceFile(id), normalizeWorkspaceData(data)); }
+const credentialStore = createCredentialStore(safeStorage);
+function loadWorkspaceData(id) {
+  const file = getWorkspaceFile(id);
+  const { data, migration } = credentialStore.restore(id,
+    normalizeWorkspaceData(safeJsonRead(file, DEFAULT_WORKSPACE_DATA)));
+  if (migration) safeJsonWrite(file, credentialStore.protect(id, data));
+  return data;
+}
+function saveWorkspaceData(id, data) {
+  safeJsonWrite(getWorkspaceFile(id), credentialStore.protect(id, normalizeWorkspaceData(data)));
+}
 function getWorkspaceState() {
   const index = loadWorkspaceIndex();
   const data = loadWorkspaceData(index.currentId);
   if (index.currentId === 'default' && !data.quickReplies.length && settings.quickReplies?.length) data.quickReplies = settings.quickReplies;
-  return { ...index, data };
+  return { ...index, data, secretsPersistent: credentialStore.available() };
 }
 function persistWorkspaceState(data) {
   const index = loadWorkspaceIndex();
@@ -254,80 +274,11 @@ function toggleBlockSeen(enable) { settings.blockSeen = enable; saveSettings(set
 function toggleBlockTyping(enable) { settings.blockTyping = enable; saveSettings(settings); broadcastBlockSettings(); }
 function toggleZadarkShield(enable) { settings.zadarkShield = enable; saveSettings(settings); broadcastBlockSettings(); updateTrayMenu(); }
 
-function setupAutoUpdater() {
-  autoUpdater.autoDownload = false;
-  autoUpdater.logger = require('electron').app.isPackaged ? null : console;
-  autoUpdater.on('checking-for-update', () => {
-    console.log('[AutoUpdater] Checking for update...');
-    setUpdateState({ status: 'checking', progress: 0, message: 'Đang kiểm tra cập nhật...' });
-  });
-  autoUpdater.on('update-available', (info) => {
-    console.log('[AutoUpdater] Update available:', info.version);
-    setUpdateState({ status: 'available', progress: 0, info, message: `Có bản cập nhật mới v${info.version}.` });
-    // Native dialog fallback for manual check
-    if (isManualUpdateCheck && mainWindow) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'Cập nhật mới',
-        message: `Có bản cập nhật mới v${info.version}!`,
-        detail: 'Bạn có muốn tải và cài đặt ngay?',
-        buttons: ['Tải xuống', 'Để sau'],
-        defaultId: 0,
-      }).then(({ response }) => {
-        if (response === 0) {
-          autoUpdater.downloadUpdate().catch(err => {
-            dialog.showErrorBox('Lỗi cập nhật', err.message || 'Không thể tải cập nhật.');
-          });
-          setUpdateState({ status: 'downloading', progress: 0, message: 'Đang tải cập nhật...' });
-        }
-      });
-      isManualUpdateCheck = false;
-    }
-  });
-  autoUpdater.on('update-not-available', (info) => {
-    console.log('[AutoUpdater] No update available. Current:', info.version);
-    setUpdateState({ status: 'idle', progress: 0, message: 'Bạn đang sử dụng phiên bản mới nhất.' });
-    if (isManualUpdateCheck && mainWindow) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'Cập nhật',
-        message: 'Bạn đang sử dụng phiên bản mới nhất.',
-        detail: `Phiên bản hiện tại: v${app.getVersion()}`,
-        buttons: ['OK'],
-      });
-    }
-    isManualUpdateCheck = false;
-  });
-  autoUpdater.on('download-progress', (p) => setUpdateState({ status: 'downloading', progress: Math.round(p.percent || 0), message: `Đang tải cập nhật... ${Math.round(p.percent || 0)}%` }));
-  autoUpdater.on('update-downloaded', () => {
-    console.log('[AutoUpdater] Update downloaded, ready to install.');
-    setUpdateState({ status: 'downloaded', progress: 100, message: 'Đã tải xong. Sẵn sàng cài đặt và khởi động lại.' });
-    if (mainWindow) {
-      dialog.showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'Cập nhật sẵn sàng',
-        message: 'Đã tải xong bản cập nhật.',
-        detail: 'Khởi động lại ứng dụng để cài đặt?',
-        buttons: ['Khởi động lại', 'Để sau'],
-        defaultId: 0,
-      }).then(({ response }) => {
-        if (response === 0) { isQuitting = true; autoUpdater.quitAndInstall(); }
-      });
-    }
-  });
-  autoUpdater.on('error', (err) => {
-    console.error('[AutoUpdater] Error:', err);
-    const msg = err == null ? 'Lỗi cập nhật không xác định.' : (err.message || err.toString()).split('\n')[0];
-    setUpdateState({ status: 'error', message: msg });
-    if (isManualUpdateCheck && mainWindow) {
-      dialog.showErrorBox('Lỗi cập nhật', msg);
-    }
-    isManualUpdateCheck = false;
-  });
-  setTimeout(() => autoUpdater.checkForUpdates().catch(() => { }), 5000);
+// Fork builds must not retrieve or install upstream publisher updates.
+function setupAutoUpdater() { checkForUpdates(); }
+function checkForUpdates() {
+  setUpdateState({ status: 'idle', progress: 0, message: 'Updates disabled in this fork. Install reviewed builds manually.' });
 }
-let isManualUpdateCheck = false;
-function checkForUpdates(manual = false) { isManualUpdateCheck = manual; autoUpdater.checkForUpdates().catch(err => setUpdateState({ status: 'error', message: (err.message || err.toString()).split('\n')[0] })); }
 function toggleAutoLaunch(enable) { settings.autoLaunch = enable; saveSettings(settings); app.setLoginItemSettings({ openAtLogin: enable, path: app.getPath('exe') }); }
 
 function updateBrowserViewBounds() {
@@ -336,9 +287,6 @@ function updateBrowserViewBounds() {
   const view = browserViews[activeProfileId];
   view.setBounds({ x: SIDEBAR_WIDTH, y: 0, width: Math.max(bounds.width - SIDEBAR_WIDTH, 0), height: Math.max(bounds.height, 0) });
   view.setAutoResize({ width: true, height: true });
-}
-function isInternalUrl(url) {
-  return ['chat.zalo.me', 'id.zalo.me', 'messenger.com', 'facebook.com', 'web.whatsapp.com', 'whatsapp.com', 'teams.microsoft.com', 'microsoft.com', 'live.com', 'office.com', 'google.com', 'gmail.com', 'web.telegram.org', 'telegram.org', 't.me'].some(d => url.includes(d));
 }
 function getProfilePlatform(profileId) {
   try {
@@ -349,11 +297,10 @@ function getProfilePlatform(profileId) {
 }
 function setupWebContents(contents, profileId) {
   contents.setWindowOpenHandler(({ url }) => {
-    if (url === 'about:blank' || url.startsWith('blob:') || url.startsWith('file:')) return { action: 'allow' };
+    if (url === 'about:blank' || url.startsWith('blob:')) return { action: 'allow' };
     if (isInternalUrl(url)) return { action: 'allow' };
-    let finalUrl = url;
-    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('mailto:')) finalUrl = 'https://' + finalUrl;
-    shell.openExternal(finalUrl).catch(err => console.error('[Main] Lỗi mở external link:', finalUrl, err));
+    const finalUrl = safeExternalUrl(url);
+    if (finalUrl) shell.openExternal(finalUrl).catch(err => console.error('[Main] External link error:', err));
     return { action: 'deny' };
   });
   contents.on('will-navigate', (event, url) => {
@@ -365,9 +312,8 @@ function setupWebContents(contents, profileId) {
     if (ownerProfileId && getProfilePlatform(ownerProfileId) === 'custom') return;
     if (isInternalUrl(url)) return;
     event.preventDefault();
-    let finalUrl = url;
-    if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://') && !finalUrl.startsWith('mailto:')) finalUrl = 'https://' + finalUrl;
-    shell.openExternal(finalUrl).catch(err => console.error('[Main] Lỗi mở external link:', finalUrl, err));
+    const finalUrl = safeExternalUrl(url);
+    if (finalUrl) shell.openExternal(finalUrl).catch(err => console.error('[Main] External link error:', err));
   });
   contents.on('context-menu', (event, params) => {
     const menu = new Menu();
@@ -379,7 +325,7 @@ function setupWebContents(contents, profileId) {
     }
     if (params.linkURL) {
       menu.append(new MenuItem({ type: 'separator' }));
-      menu.append(new MenuItem({ label: '🔗 Mở liên kết', click: () => shell.openExternal(params.linkURL) }));
+      menu.append(new MenuItem({ label: '🔗 Mở liên kết', click: () => { const safe = safeExternalUrl(params.linkURL); if (safe) shell.openExternal(safe).catch(() => {}); } }));
       menu.append(new MenuItem({ label: '📋 Sao chép liên kết', click: () => require('electron').clipboard.writeText(params.linkURL) }));
     }
     if (params.mediaType === 'image') {
@@ -451,18 +397,12 @@ function createWindow() {
     width: windowBounds.width || 1200, height: windowBounds.height || 800, x: windowBounds.x, y: windowBounds.y,
     minWidth: 400, minHeight: 300, title: '9Meta', icon: path.join(__dirname, 'icon.png'),
     backgroundColor: settings.isDarkMode ? '#242526' : '#ffffff', show: !settings.startMinimized, autoHideMenuBar: true, titleBarOverlay: false,
-    webPreferences: { nodeIntegration: true, contextIsolation: false, spellcheck: false },
+    webPreferences: { preload: path.join(__dirname, 'renderer-preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false },
   });
 
   app.on('session-created', (sess) => {
     setupDownloads(sess);
-    sess.cookies.on('changed', (event, cookie, cause, removed) => {
-      const domainMatch = cookie.domain && ['zalo.me', 'messenger.com', 'facebook.com', 'whatsapp.com', 'telegram.org'].some(d => cookie.domain.includes(d));
-      if (!removed && cookie.session && domainMatch) {
-        const prefix = cookie.domain.startsWith('.') ? 'www' : '';
-        sess.cookies.set({ url: `https://${prefix}${cookie.domain}${cookie.path}`, name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, secure: cookie.secure, httpOnly: cookie.httpOnly, expirationDate: Math.floor(Date.now() / 1000) + 31536000 }).catch(() => { });
-      }
-    });
+    // Retain provider-defined session-cookie expiry; do not force one-year persistence.
     sess.webRequest.onBeforeRequest({ urls: ['*://*.zalo.me/*', '*://*.zadn.vn/*'] }, (details, callback) => {
       let cancel = false; const method = (details.method || '').toUpperCase();
       if (method === 'GET') return callback({ cancel: false });
@@ -488,7 +428,7 @@ function createWindow() {
     });
     sess.setPermissionRequestHandler((webContents, permission, callback) => {
       const url = webContents.getURL();
-      const isAllowed = isInternalUrl(url) || url.includes('fbcdn.net') || url.includes('gstatic.com') || url.includes('googleusercontent.com');
+      const isAllowed = isInternalUrl(url) || isTrustedAssetUrl(url);
       const allowedPermissions = [
         'notifications',
         'media',
@@ -527,6 +467,21 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', resetMcp);
   mainWindow.webContents.on('did-start-loading', resetMcp);
   mainWindow.on('closed', () => mcp.reset());
+  if (DEV_SMOKE_TEST) {
+    mainWindow.webContents.once('did-finish-load', async () => {
+      try {
+        const result = await mainWindow.webContents.executeJavaScript(
+          '({ title: document.title, profileList: !!document.getElementById("profiles-list"), sandboxed: typeof require === "undefined", bridge: !!window.nineMeta, profileCards: document.querySelectorAll(".profile-btn").length })'
+        );
+        console.log('9META_SMOKE_RESULT=' + JSON.stringify(result));
+        process.exitCode = result.profileList && result.sandboxed && result.bridge && result.profileCards > 0 ? 0 : 2;
+      } catch (err) {
+        process.exitCode = 3;
+        console.error('9META_SMOKE_ERROR=' + err.message);
+      }
+      app.exit(process.exitCode || 0);
+    });
+  }
   mainWindow.loadFile('index.html');
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (app.isPackaged && (input.key === 'F12' || (input.control && input.shift && input.key === 'I'))) event.preventDefault();
@@ -565,7 +520,7 @@ function createWindow() {
       else if (profile.platform === 'gmail') url = 'https://mail.google.com/';
       else if (profile.platform === 'telegram') url = 'https://web.telegram.org/a/';
       else if (profile.platform === 'custom' && profile.customUrl) url = profile.customUrl;
-      view.webContents.loadURL(url, { userAgent: ua });
+      view.webContents.loadURL(DEV_SMOKE_TEST ? 'about:blank' : url, { userAgent: ua });
     }
     if (isBrowserViewVisible) {
       mainWindow.setBrowserView(browserViews[profile.id]); updateBrowserViewBounds();
@@ -664,8 +619,10 @@ function createWindow() {
     broadcastQuickReplies(state.data.quickReplies);
   });
   ipcMain.handle('ai-rewrite', async (event, payload = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const { endpoint, apiKey, model, text, mode } = payload;
     if (!endpoint || !apiKey) return { ok: false, message: 'Chưa cấu hình AI endpoint/API key.' };
+    if (!safeAiEndpoint(endpoint)) return { ok: false, message: 'AI endpoint phải dùng HTTPS hoặc HTTP localhost.' };
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -685,6 +642,7 @@ function createWindow() {
     } catch (err) { return { ok: false, message: err.message || String(err) }; }
   });
   ipcMain.handle('active-chat-send-text', async (event, message = '', options = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const requestedProfileId = options.profileId || activeProfileId;
     const view = requestedProfileId && browserViews[requestedProfileId];
     if (options.platform && options.platform !== 'zalo') return { ok: false, message: 'Bulk send chỉ áp dụng cho Zalo.' };
@@ -756,6 +714,7 @@ function createWindow() {
     } catch (err) { return { ok: false, message: err.message || String(err) }; }
   });
   ipcMain.handle('zalo-switch-and-send', async (event, chatName, message, options = {}) => {
+    if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const requestedProfileId = options.profileId || activeProfileId;
     const view = requestedProfileId && browserViews[requestedProfileId];
     if (!view || !message || !chatName) return { ok: false, message: 'Thiếu thông tin người nhận, tin nhắn, hoặc tab Zalo.' };
@@ -1023,8 +982,8 @@ function createWindow() {
   });
   ipcMain.on('renderer-ready', () => sendToRenderer('lock-state', { locked: appLocked, hasPassword: !!settings.lockPasswordHash, zadarkShield: settings.zadarkShield }));
   ipcMain.on('check-for-updates', () => checkForUpdates(true));
-  ipcMain.on('download-update', () => autoUpdater.downloadUpdate().catch(err => setUpdateState({ status: 'error', message: (err.message || err.toString()).split('\n')[0] })));
-  ipcMain.on('install-update', () => { isQuitting = true; autoUpdater.quitAndInstall(); });
+  ipcMain.on('download-update', () => checkForUpdates());
+  ipcMain.on('install-update', () => checkForUpdates());
   ipcMain.on('get-update-state', () => sendToRenderer('update-state', updateState));
   ipcMain.on('get-downloads', () => sendToRenderer('downloads-list', downloads));
   ipcMain.on('open-download', (event, id) => { const d = downloads.find(x => x.id === id); if (d?.savePath) shell.openPath(d.savePath); });
