@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl } = require('../security/urls');
+const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl, safeAiEndpoint } = require('../security/urls');
 
 test('internal origins require parsed HTTPS host matches', () => {
   assert.equal(isInternalUrl('https://web.telegram.org/a/'), true);
@@ -104,4 +104,21 @@ test('fork CI cannot auto-deploy or publish to upstream VPS', () => {
   const ci = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /contents: read/);
   assert.doesNotMatch(ci, /scp-action|action-gh-release|VPS_HOST|contents: write/);
+});
+
+test('AI keys cannot be sent to insecure non-local HTTP endpoints', () => {
+  for (const good of [
+    'https://api.openai.com/v1/chat/completions',
+    'https://example.com/v1/chat/completions',
+    'http://127.0.0.1:1234/v1/chat/completions',
+    'http://localhost:11434/v1/chat/completions',
+  ]) assert.equal(safeAiEndpoint(good), true);
+  for (const bad of [
+    'http://example.com/v1/chat/completions',
+    'http://10.0.0.2:8765/v1/chat/completions',
+    'file:///tmp/key',
+    'https://user:password@example.com/endpoint',
+    'https://example.com/v1/chat#fragment',
+    'garbage',
+  ]) assert.equal(safeAiEndpoint(bad), false);
 });

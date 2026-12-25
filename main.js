@@ -25,7 +25,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { createCredentialStore } = require('./security/credential-store');
-const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl } = require('./security/urls');
+const { isInternalUrl, isTrustedAssetUrl, safeExternalUrl, safeAiEndpoint } = require('./security/urls');
 
 const ZALO_URL = 'https://chat.zalo.me';
 const DEV_SMOKE_TEST = process.env.NINEMETA_SMOKE_TEST === '1';
@@ -622,6 +622,7 @@ function createWindow() {
     if (!trustedShell(event) || appLocked) return { ok: false, message: 'Not permitted.' };
     const { endpoint, apiKey, model, text, mode } = payload;
     if (!endpoint || !apiKey) return { ok: false, message: 'Chưa cấu hình AI endpoint/API key.' };
+    if (!safeAiEndpoint(endpoint)) return { ok: false, message: 'AI endpoint phải dùng HTTPS hoặc HTTP localhost.' };
     try {
       const res = await fetch(endpoint, {
         method: 'POST',

@@ -31,4 +31,13 @@ function safeExternalUrl(value) {
     return url.href;
   } catch { return null; }
 }
-module.exports = { isInternalUrl, isTrustedAssetUrl, safeExternalUrl };
+function safeAiEndpoint(value) {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.hash) return false;
+    if (url.protocol === 'https:') return true;
+    return url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase());
+  } catch { return false; }
+}
+module.exports = { isInternalUrl, isTrustedAssetUrl, safeExternalUrl, safeAiEndpoint };
