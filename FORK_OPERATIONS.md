@@ -88,3 +88,11 @@ A zero-finding production dependency audit is not a clean toolchain audit.
 
 Artifact builds remain internal and unsigned. A successful package build
 does not authorize public distribution or real social-account login.
+
+## macOS packaging repair
+
+Upstream icon.png was JPEG-encoded bytes despite the .png extension.
+electron-builder 26 correctly refused to convert it to an Apple ICNS icon.
+The fork converted the original image art into a real RGBA PNG at 1024x1024,
+preserving the visual subject. A regression now checks PNG signature, IHDR and
+dimensions. The original icon.ico remains unchanged.

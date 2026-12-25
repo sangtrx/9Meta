@@ -122,3 +122,12 @@ test('AI keys cannot be sent to insecure non-local HTTP endpoints', () => {
     'garbage',
   ]) assert.equal(safeAiEndpoint(bad), false);
 });
+
+test('macOS icon resource must be valid PNG, not a JPEG with a PNG suffix', () => {
+  const image = fs.readFileSync(path.join(__dirname, '..', 'icon.png'));
+  assert.deepEqual(Array.from(image.subarray(0, 8)),
+    [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(image.toString('ascii', 12, 16), 'IHDR');
+  assert.equal(image.readUInt32BE(16), 1024);
+  assert.equal(image.readUInt32BE(20), 1024);
+});
