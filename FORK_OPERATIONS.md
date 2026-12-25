@@ -59,3 +59,40 @@ gates: independent security review, Linux+Windows+macOS GUI verification,
 build-chain advisories/lockfile review, license and attribution verification,
 and the owner-approved social-platform use cases. GitHub Actions CI only runs
 syntax, regression and production dependency audit; it does not deploy.
+
+## Multi-platform integration QA
+
+PR CI builds unsigned, internal-only Linux AppImage, Windows NSIS, and macOS
+universal DMG on native GitHub-hosted runners. It does not upload, release or
+deploy artifacts. A passing build is not evidence of successful interactive
+login, OS keyring availability, native accessibility, Apple notarization, or
+Windows code signing. Those remain manual acceptance gates.
+
+All upstream metadata and the original author's README are retained. The
+fork declares a separate application ID to avoid overwriting the upstream
+application's user-data directory. Do not copy third-party secrets or profiles
+between those application IDs.
+
+Attribution details and the limitations of the upstream license evidence are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Build tool dependency risk
+
+The build chain pins a narrowly scoped npm tar override to 8.2.1 because
+electron-builder 26.18.1 and node-gyp otherwise resolve vulnerable tar 7.x.
+This override requires Node.js 22+; use Node 24. It was validated with npm
+tests and an isolated Linux AppImage build. Native Windows/macOS CI packaging
+must also pass on the same lockfile before accepting this change.
+
+The remaining npm audit alerts are in development/packaging dependencies.
+A zero-finding production dependency audit is not a clean toolchain audit.
+
+Artifact builds remain internal and unsigned. A successful package build
+does not authorize public distribution or real social-account login.
+
+## macOS packaging repair
+
+Upstream icon.png was JPEG-encoded bytes despite the .png extension.
+electron-builder 26 correctly refused to convert it to an Apple ICNS icon.
+The fork converted the original image art into a real RGBA PNG at 1024x1024,
+preserving the visual subject. A regression now checks PNG signature, IHDR and
+dimensions. The original icon.ico remains unchanged.
