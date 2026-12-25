@@ -98,6 +98,8 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "4.6.7"
   },
-  "overrides": {},
+  "overrides": {
+    "tar": "8.2.1"
+  },
   "desktopName": "tech.curren.ninemeta"
 }

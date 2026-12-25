@@ -74,3 +74,17 @@ application's user-data directory. Do not copy third-party secrets or profiles
 between those application IDs.
 
 Attribution details and the limitations of the upstream license evidence are recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Build tool dependency risk
+
+The build chain pins a narrowly scoped npm tar override to 8.2.1 because
+electron-builder 26.18.1 and node-gyp otherwise resolve vulnerable tar 7.x.
+This override requires Node.js 22+; use Node 24. It was validated with npm
+tests and an isolated Linux AppImage build. Native Windows/macOS CI packaging
+must also pass on the same lockfile before accepting this change.
+
+The remaining npm audit alerts are in development/packaging dependencies.
+A zero-finding production dependency audit is not a clean toolchain audit.
+
+Artifact builds remain internal and unsigned. A successful package build
+does not authorize public distribution or real social-account login.
