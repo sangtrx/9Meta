@@ -1,4 +1,4 @@
-**Sang fork security note:** This fork has its own Electron app identity,
+**Campaign safety:** Zalo bulk-send automation is disabled. Campaigns only produce manual review checklists; historical send entries are unverified. No provider delivery is claimed.\n\n**Sang fork security note:** This fork has its own Electron app identity,
 no upstream auto-update or inherited publishing, guarded IPC, and credential
 keyring/ephemeral-storage policy. See [FORK_OPERATIONS.md](FORK_OPERATIONS.md).
 It is not a reviewed production release.

@@ -1054,22 +1054,14 @@
           <textarea id="campaign-message" class="modal-textarea"
             placeholder="Nội dung tin nhắn gửi hàng loạt trên Zalo"></textarea>
           <div class="form-grid">
-            <input id="campaign-delay-min" class="modal-input" type="number" min="100" value="2500"
-              placeholder="Delay min ms">
-            <input id="campaign-delay-max" class="modal-input" type="number" min="100" value="6500"
-              placeholder="Delay max ms">
-          </div>
-          <div class="form-grid">
             <input id="campaign-batch-size" class="modal-input" type="number" min="1" value="20"
               placeholder="Giới hạn target/contact">
             <select id="campaign-mode" class="modal-select">
-              <option value="auto">Gửi ở Zalo account hiện tại</option>
-              <option value="assist">Assist mode an toàn</option>
-              <option value="zalo_accounts">Gửi qua tất cả tài khoản Zalo</option>
+              <option value="assist">Chỉ tạo checklist, tự gửi thủ công</option>
             </select>
           </div>
           <div class="section-head mt-16 mb-12">
-            <h4 class="section-title">Chọn người nhận (Mode Auto / Assist)</h4>
+            <h4 class="section-title">Chọn người nhận cho checklist</h4>
           </div>
           <div class="row mb-12" style="justify-content: flex-start; gap: 8px;">
             <button class="modal-btn cancel" onclick="renderCampaignTargets('crm')" style="font-size: 12px;">Danh bạ CRM</button>
@@ -1078,10 +1070,10 @@
           <div id="campaign-target-list" class="list-scroll mb-16" style="max-height: 180px; border: 1px solid var(--line); border-radius: 12px; padding: 12px;">
             <div class="muted">Vui lòng chọn nguồn để hiển thị danh sách nhận...</div>
           </div>
-          <div class="row mb-12 mt-16"><span class="muted">Mode Zalo Accounts sẽ tự bỏ qua danh sách người nhận này và gửi 1 tin duy nhất vào hội thoại đang mở ở các account Zalo.</span><span
+          <div class="row mb-12 mt-16"><span class="muted">Chưa gửi tin nhắn nào. Danh sách này chỉ phục vụ soạn và kiểm duyệt thủ công.</span><span
               id="campaign-target-count" class="pill done">0 target</span></div>
           <div class="row mt-16"><button id="campaign-create" class="modal-btn save">Tạo campaign Zalo</button><button
-              id="campaign-run-active" class="modal-btn cancel">Chạy campaign chọn</button></div>
+              id="campaign-run-active" class="modal-btn cancel">Chuẩn bị checklist chọn</button></div>
         </div>
         <div class="card">
           <div class="section-head mb-12">

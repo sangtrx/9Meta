@@ -96,3 +96,17 @@ electron-builder 26 correctly refused to convert it to an Apple ICNS icon.
 The fork converted the original image art into a real RGBA PNG at 1024x1024,
 preserving the visual subject. A regression now checks PNG signature, IHDR and
 dimensions. The original icon.ico remains unchanged.
+
+## Campaigns and delivery evidence
+
+The fork preserves CRM, profiles, quick replies, campaign drafts and a local
+review checklist. Automatic Zalo Web bulk send and send-to-every-account modes
+have been removed, including fail-closed legacy IPC handlers. Old campaigns
+that request those modes are paused rather than resumed.
+
+"Assist" only creates idempotent pending_manual records for human review.
+It never invokes the social provider or claims a delivery receipt.
+Historical 'sent' entries originated from unverified upstream UI automation,
+so the dashboard labels those as legacy/unverified. This is not a delivery
+ledger, and it must not be linked to Curren's verified conversion metrics.
+Any authorized publication pipeline remains separate in Curren Social Factory.
